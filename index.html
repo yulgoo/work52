@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>52시간 근무 관리</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 레이아웃: 상단 요약(게이지) → 오늘 출퇴근 버튼 → 요일별 입력 목록. 한 컬럼, 모바일 우선. */
+:root{
+  --bg:#f5f6f4; --surface:#ffffff; --fg:#1b2420; --muted:#62706a; --line:#dde2de;
+  --accent:#1f6f5c; --accent-fg:#ffffff;
+  --ok:#1f7a4d; --warn:#b26a00; --bad:#c0392b; --track:#e6ebe7;
+  --ok-bg:#e3f3ea; --warn-bg:#fbefd9; --bad-bg:#fbe4e0;
+  --font:'Noto Sans KR',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#111815; --surface:#1a231f; --fg:#e6ece8; --muted:#92a19a; --line:#2c3833;
+  --accent:#4fbfa3; --accent-fg:#0b1511;
+  --ok:#5fcf93; --warn:#f0b24d; --bad:#ff7d6e; --track:#2a3632;
+  --ok-bg:#1b3327; --warn-bg:#3a2d12; --bad-bg:#40201b; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#111815; --surface:#1a231f; --fg:#e6ece8; --muted:#92a19a; --line:#2c3833;
+  --accent:#4fbfa3; --accent-fg:#0b1511;
+  --ok:#5fcf93; --warn:#f0b24d; --bad:#ff7d6e; --track:#2a3632;
+  --ok-bg:#1b3327; --warn-bg:#3a2d12; --bad-bg:#40201b; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.5;
+  padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:17px;margin:0;font-weight:700;white-space:nowrap}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.nav{display:flex;align-items:center;gap:4px}
+button{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer;min-height:40px}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
+.range{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px;text-align:center;min-width:0;white-space:nowrap}
+.syncline{font-size:12px;color:var(--muted);margin-top:-6px}
+.summary{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.big{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.big .num{font-family:var(--mono);font-size:40px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1}
+.big .of{color:var(--muted)}
+.badge{margin-left:auto;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:600}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}.badge.warn{background:var(--warn-bg);color:var(--warn)}.badge.bad{background:var(--bad-bg);color:var(--bad)}
+.gauge{position:relative;height:14px;background:var(--track);border-radius:7px;overflow:hidden}
+.gauge .fill{position:absolute;inset:0 auto 0 0;border-radius:7px;background:var(--ok);transition:width .25s}
+.gauge .fill.warn{background:var(--warn)}.gauge .fill.bad{background:var(--bad)}
+.gauge .tick{position:absolute;top:0;bottom:0;width:2px;background:var(--bg)}
+.scale{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:4px;position:relative;height:14px}
+.scale span{position:absolute;transform:translateX(-50%)}
+.scale span:first-child{transform:none}.scale span:last-child{transform:translateX(-100%)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{min-width:0}
+.stat .k{font-size:12px;color:var(--muted)}
+.stat .v{font-family:var(--mono);font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.hint{font-size:13px;color:var(--muted);margin:0}
+.quick{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.quick button{flex:1 1 120px;white-space:nowrap;padding:8px 6px}
+.quick .st{flex-basis:100%;font-size:13px;color:var(--muted)}
+.defout{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);flex:1 1 140px}
+.tools button.warn{border-color:var(--bad);color:var(--bad)}
+.days{display:flex;flex-direction:column;gap:8px;padding:0;margin:0;list-style:none}
+.day{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:grid;grid-template-columns:48px 1fr auto;gap:6px 8px;align-items:center}
+.day.today{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.day.weekend{background:transparent}
+.dname{font-weight:700}.dname small{display:block;font-weight:400;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.inputs{display:flex;gap:4px;flex-wrap:nowrap;align-items:center;min-width:0}
+.inputs label{font-size:11px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+input[type=text],input[type=number]{font:inherit;font-family:var(--mono);font-size:14px;min-width:0;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 6px;width:96px;min-height:36px}
+input[type=number]{width:50px;padding:5px 2px;text-align:center}
+.exportbox{flex-basis:100%;width:100%;font-family:var(--mono);font-size:12px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px}
+input::placeholder{color:var(--muted);opacity:.9}
+input[type=number]:placeholder-shown{border-style:dashed}input[type=text]{width:64px;text-align:center;padding:5px 2px}
+.dtotal{font-family:var(--mono);font-weight:600;font-variant-numeric:tabular-nums;text-align:right;min-width:64px}
+.dtotal small{display:block;font-weight:400;color:var(--muted);font-size:11px}
+.clear{display:block;margin-top:2px;font-size:11px;color:var(--muted);border:none;background:none;padding:0;min-height:0;text-decoration:underline}
+.foot{font-size:12px;color:var(--muted);line-height:1.6}
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <h1>52시간 근무 관리</h1>
+    <div class="nav">
+      <button id="prev" aria-label="이전 주">‹</button>
+      <div class="range" id="range"></div>
+      <button id="next" aria-label="다음 주">›</button>
+    </div>
+  </div>
+  <div class="syncline" id="syncSt">이 기기에 저장 중</div>
+
+  <section class="summary" aria-live="polite">
+    <div class="big"><span class="num" id="total">0:00</span><span class="of">/ 52시간</span><span class="badge ok" id="badge">여유</span></div>
+    <div>
+      <div class="gauge"><div class="fill" id="fill"></div><div class="tick" style="left:calc(40/52*100% - 1px)"></div></div>
+      <div class="scale"><span style="left:0">0</span><span style="left:calc(40/52*100%)">40 (기본)</span><span style="left:100%">52</span></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="k">남은 시간</div><div class="v" id="remain">52:00</div></div>
+      <div class="stat"><div class="k">연장근로</div><div class="v" id="ot">0:00</div></div>
+      <div class="stat"><div class="k">하루 평균 가능</div><div class="v" id="avg">-</div></div>
+    </div>
+    <p class="hint" id="hint"></p>
+  </section>
+
+  <section class="quick" id="quick">
+    <button class="primary" id="btnIn">지금 출근</button>
+    <button id="btnOut">지금 퇴근</button>
+    <div class="st" id="quickSt"></div>
+  </section>
+
+  <section class="quick tools">
+    <label class="defout" for="defOut">기본 퇴근<input type="text" inputmode="numeric" maxlength="5" id="defOut" value="17:00" autocomplete="off"></label>
+    <button id="btnFill" type="button">보는 주 자동 채우기</button>
+    <button id="btnReset" type="button">보는 주 초기화</button>
+    <button id="btnCopy" type="button">엑셀용 복사</button>
+    <button id="btnCsv" type="button">CSV 받기</button>
+    <button id="btnBackup" type="button">백업 복사</button>
+    <button id="btnRestore" type="button">백업 복원</button>
+    <textarea id="restoreBox" class="exportbox" rows="5" hidden placeholder="다른 기기에서 복사한 백업 내용을 여기에 붙여넣고 '복원 적용'을 누르세요." aria-label="백업 붙여넣기"></textarea>
+    <button id="btnRestoreGo" type="button" class="primary" hidden>복원 적용</button>
+    <textarea id="exportBox" class="exportbox" rows="6" readonly hidden aria-label="내보낸 표"></textarea>
+    <div class="st" id="toolSt">자동 채우기는 비어 있는 평일(미래 날짜 포함)에 출근 08:00과 기본 퇴근을 넣습니다. 이미 적은 날은 건드리지 않습니다.</div>
+  </section>
+
+  <ul class="days" id="days"></ul>
+
+  <p class="foot">주는 월요일부터 일요일까지입니다. 휴게시간 칸을 비워 두면 17:00까지 퇴근은 1시간, 17:00를 넘겨 퇴근하면 1시간 30분을 자동으로 뺍니다(근무 4시간 미만은 0분). 출근을 비워 두고 퇴근만 적으면 기준 출근 08:00로 계산합니다. 퇴근이 출근보다 이르면 다음 날 퇴근으로 계산합니다. <br>버전 v16 · 2026-11-28</p>
+</div>
+
+<script>
+(function(){
+  var KEY='work52.v1', LIMIT=52*60, BASE=40*60;
+  var DN=['월','화','수','목','금','토','일'];
+  var data={};
+  try{ data=JSON.parse(localStorage.getItem(KEY)||'{}')||{}; }catch(e){ data={}; }
+  function save(){ try{ localStorage.setItem(KEY,JSON.stringify(data)); }catch(e){} sync(); }
+
+  function pad(n){return n<10?'0'+n:''+n}
+  function iso(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+  function mondayOf(d){var x=new Date(d.getFullYear(),d.getMonth(),d.getDate());var w=(x.getDay()+6)%7;x.setDate(x.getDate()-w);return x}
+  function addDays(d,n){var x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()+n);return x}
+  function hm(m){m=Math.max(0,Math.round(m));return Math.floor(m/60)+':'+pad(m%60)}
+  // 24시간제 입력: 930, 9:30, 0930, 18 모두 허용 -> HH:MM, 잘못된 값은 ''
+  function norm(s){
+    var d=String(s||'').replace(/\D/g,'');
+    if(d.length===1||d.length===2)d=pad(+d)+'00'; else if(d.length===3)d='0'+d; else if(d.length!==4)return '';
+    var h=+d.slice(0,2),m=+d.slice(2);
+    return (h<24&&m<60)?pad(h)+':'+pad(m):'';
+  }
+  // 화면 표시용 실제 휴게(분). 입력값이 없으면 17:00 규칙으로 자동 계산, 퇴근이 없으면 null
+  function effBrk(e){
+    if(!e||!e.out)return null;
+    var a=toMin(e.in||'08:00'),b=toMin(e.out); if(b<=a)b+=1440;
+    if(e.brk===''||e.brk==null) return (b-a)<240?0:((toMin(e.out)>1020||toMin(e.out)<=a)?90:60);
+    return (+e.brk)||0;
+  }
+  function toMin(t){if(!t)return null;var p=t.split(':');return (+p[0])*60+(+p[1])}
+
+  function workMinutes(e){
+    if(!e||!e.out)return 0;
+    var a=toMin(e.in||'08:00'),b=toMin(e.out); if(b<=a)b+=1440;
+    var gross=b-a, br;
+    if(e.brk===''||e.brk==null) br=gross<240?0:((toMin(e.out)>1020||toMin(e.out)<=a)?90:60); else br=(+e.brk)||0;
+    return Math.max(0,gross-br);
+  }
+
+  var weekStart=mondayOf(new Date());
+  var todayIso=iso(new Date());
+  var $=function(id){return document.getElementById(id)};
+  var daysEl=$('days'), dayRefs=[];
+
+  function build(){
+    daysEl.innerHTML=''; dayRefs=[];
+    for(var i=0;i<7;i++){
+      var d=addDays(weekStart,i), k=iso(d), e=data[k]||{};
+      var li=document.createElement('li');
+      li.className='day'+(k===todayIso?' today':'')+(i>=5?' weekend':'');
+      li.innerHTML=
+        '<div class="dname">'+DN[i]+'<small>'+(d.getMonth()+1)+'/'+d.getDate()+'</small><button class="clear" id="c'+i+'" type="button">지우기</button></div>'+
+        '<div class="inputs">'+
+          '<label for="in'+i+'">출근<input type="text" inputmode="numeric" maxlength="5" placeholder="08:00" autocomplete="off" id="in'+i+'" value="'+(e.in||(i<5?'08:00':''))+'"></label>'+
+          '<label for="out'+i+'">퇴근<input type="text" inputmode="numeric" maxlength="5" placeholder="--:--" autocomplete="off" id="out'+i+'" value="'+(e.out||'')+'"></label>'+
+          '<label for="br'+i+'">휴게(분)<input type="number" id="br'+i+'" min="0" max="600" step="5" placeholder="자동" value="'+(e.brk==null?'':e.brk)+'"></label>'+
+        '</div>'+
+        '<div class="dtotal" id="t'+i+'">-</div>';
+      daysEl.appendChild(li);
+      (function(i,k){
+        function upd(){
+          var o={in:norm($('in'+i).value),out:norm($('out'+i).value),brk:$('br'+i).value};
+          if(!o.in&&!o.out&&o.brk==='') delete data[k]; else data[k]=o;
+          save(); refresh();
+        }
+        ['in','out','br'].forEach(function(p){$(p+i).addEventListener('input',upd);$(p+i).addEventListener('change',function(){
+          if(p!=='br')$(p+i).value=norm($(p+i).value);
+          upd();
+        })});
+        $('c'+i).addEventListener('click',function(){$('in'+i).value='';$('out'+i).value='';$('br'+i).value='';upd();if(i<5)$('in'+i).value='08:00'});
+      })(i,k);
+      dayRefs.push(k);
+    }
+    $('range').textContent=iso(weekStart).slice(5).replace('-','/')+' ~ '+iso(addDays(weekStart,6)).slice(5).replace('-','/');
+    refresh();
+  }
+
+  function refresh(){
+    var total=0, lastWorkIdx=-1;
+    for(var i=0;i<7;i++){
+      var m=workMinutes(data[dayRefs[i]]); total+=m;
+      var t=$('t'+i);
+      var e=data[dayRefs[i]];
+      var eb=effBrk(e), manual=!!(e&&e.brk!==''&&e.brk!=null);
+      $('br'+i).placeholder=(eb==null)?'자동':String(eb);
+      if(m>0){ t.innerHTML=hm(m)+'<small>휴게 '+hm(eb)+(manual?'':' 자동')+'</small>'; }
+      else if(e&&e.in&&!e.out){ t.innerHTML='근무중<small>'+e.in+'~</small>'; }
+      else t.textContent='-';
+    }
+    var cls=total>LIMIT?'bad':(total>=50*60?'bad':(total>=45*60?'warn':'ok'));
+    var label=total>LIMIT?'52시간 초과':(total>=50*60?'위험':(total>=45*60?'주의':'여유'));
+    $('total').textContent=hm(total);
+    var b=$('badge'); b.textContent=label; b.className='badge '+cls;
+    var f=$('fill'); f.style.width=Math.min(100,total/LIMIT*100)+'%'; f.className='fill '+(cls==='ok'?'':cls);
+    var rem=LIMIT-total;
+    $('remain').textContent=rem>=0?hm(rem):'-'+hm(-rem);
+    $('ot').textContent=hm(Math.max(0,total-BASE));
+
+    // 남은 평일 계산 (이번 주가 현재 주일 때만 오늘 이후 포함)
+    var curWeek=iso(mondayOf(new Date()))===iso(weekStart), future=0;
+    if(curWeek){
+      var wd=(new Date().getDay()+6)%7;
+      var todayDone=workMinutes(data[todayIso])>0;
+      for(var j=wd;j<5;j++){ if(j===wd&&todayDone)continue; future++; }
+    } else if(weekStart>mondayOf(new Date())) future=5;
+    var avg=$('avg'), hint=$('hint');
+    if(future>0&&rem>0){ avg.textContent=hm(rem/future); }
+    else avg.textContent='-';
+    if(total>LIMIT) hint.textContent='주 52시간을 '+hm(total-LIMIT)+' 초과했습니다.';
+    else if(future>0) hint.textContent='남은 평일 '+future+'일 동안 하루 평균 '+hm(rem/future)+' 이내로 일해야 52시간을 넘기지 않습니다.';
+    else if(rem>0) hint.textContent='52시간까지 '+hm(rem)+' 남았습니다.';
+    else hint.textContent='';
+
+    var e=data[todayIso];
+    var st=$('quickSt');
+    if(e&&e.in&&!e.out) st.textContent='오늘 '+e.in+'에 출근했습니다. 퇴근할 때 버튼을 누르세요.';
+    else if(e&&e.in&&e.out) st.textContent='오늘 기록: '+e.in+' ~ '+e.out;
+    else st.textContent='';
+  }
+
+  function nowStr(){var d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())}
+  $('btnIn').addEventListener('click',function(){
+    var e=data[todayIso]||{in:'',out:'',brk:''}; e.in=nowStr(); e.out=''; data[todayIso]=e; save();
+    weekStart=mondayOf(new Date()); build();
+  });
+  $('btnOut').addEventListener('click',function(){
+    var e=data[todayIso]; if(!e||!e.in){ $('quickSt').textContent='먼저 출근을 기록하세요.'; return; }
+    e.out=nowStr(); save(); weekStart=mondayOf(new Date()); build();
+  });
+  var SKEY='work52.defout', defOut='17:00';
+  try{ defOut=localStorage.getItem(SKEY)||'17:00'; }catch(e){}
+  $('defOut').value=defOut;
+  $('defOut').addEventListener('change',function(){
+    var v=norm(this.value)||'17:00'; this.value=v; defOut=v;
+    try{ localStorage.setItem(SKEY,v); }catch(e){}
+    sync();
+  });
+  $('btnFill').addEventListener('click',function(){
+    var n=0, have=0, fut=0;
+    for(var i=0;i<5;i++){
+      var k=dayRefs[i], e=data[k];
+      if(e&&e.out){have++;continue;}
+      data[k]={in:(e&&e.in)||'08:00',out:defOut,brk:(e&&e.brk)||''}; n++;
+    }
+    save(); build();
+    var msg=n?(n+'일을 채웠습니다(출근 기본 08:00, 퇴근 '+defOut+').'):'채울 날이 없습니다.';
+    if(have)msg+=' 퇴근이 이미 적힌 '+have+'일은 그대로 두었습니다.';
+    $('toolSt').textContent=msg;
+  });
+  var resetTimer=null, rb=$('btnReset');
+  rb.addEventListener('click',function(){
+    if(!resetTimer){
+      rb.textContent='정말 지울까요? 한 번 더'; rb.className='warn';
+      resetTimer=setTimeout(function(){resetTimer=null;rb.textContent='보는 주 초기화';rb.className=''},4000);
+      return;
+    }
+    clearTimeout(resetTimer); resetTimer=null; rb.textContent='보는 주 초기화'; rb.className='';
+    for(var i=0;i<7;i++) delete data[dayRefs[i]];
+    save(); build();
+    $('toolSt').textContent='보고 있는 주(월~일)의 기록만 지웠습니다. 다른 주는 그대로입니다.';
+  });
+  // 엑셀 내보내기: 퇴근이 적힌 모든 날짜를 한 표로
+  function exportRows(){
+    var rows=[['주(월)','날짜','요일','출근','퇴근','휴게(분)','근무(시간)','근무(h:mm)']];
+    Object.keys(data).sort().forEach(function(k){
+      var e=data[k]; if(!e||!e.out)return;
+      var p=k.split('-'), d=new Date(+p[0],+p[1]-1,+p[2]), m=workMinutes(e);
+      rows.push([iso(mondayOf(d)),k,DN[(d.getDay()+6)%7],e.in||'08:00',e.out,effBrk(e),(m/60).toFixed(2),hm(m)]);
+    });
+    return rows;
+  }
+  $('btnCopy').addEventListener('click',function(){
+    var rows=exportRows();
+    if(rows.length<2){ $('toolSt').textContent='내보낼 기록이 없습니다(퇴근이 적힌 날짜만 포함).'; return; }
+    var tsv=rows.map(function(r){return r.join('\t')}).join('\n');
+    var box=$('exportBox');
+    function fallback(){ box.hidden=false; box.value=tsv; box.focus(); box.select(); $('toolSt').textContent='아래 표를 직접 복사(전체 선택 후 복사)해 엑셀에 붙여넣으세요.'; }
+    try{
+      navigator.clipboard.writeText(tsv).then(function(){
+        box.hidden=true; $('toolSt').textContent=(rows.length-1)+'일 기록을 복사했습니다. 엑셀에서 A1 칸을 선택하고 붙여넣으세요.';
+      },fallback);
+    }catch(e){ fallback(); }
+  });
+  $('btnCsv').addEventListener('click',function(){
+    var rows=exportRows();
+    if(rows.length<2){ $('toolSt').textContent='내보낼 기록이 없습니다(퇴근이 적힌 날짜만 포함).'; return; }
+    var csv='﻿'+rows.map(function(r){return r.join(',')}).join('\r\n');
+    try{
+      var a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+      a.download='work52.csv'; document.body.appendChild(a); a.click(); a.remove();
+      $('toolSt').textContent='CSV를 내려받습니다. 받아지지 않으면 "엑셀용 복사"를 쓰세요.';
+    }catch(e){ $('toolSt').textContent='내려받기에 실패했습니다. "엑셀용 복사"를 쓰세요.'; }
+  });
+  // 백업/복원: 전체 기록을 글자 한 덩어리로 복사해 다른 기기에 붙여넣는다(같은 날짜는 덮어쓰고 나머지는 유지)
+  $('btnBackup').addEventListener('click',function(){
+    var n=Object.keys(data).length;
+    if(!n){ $('toolSt').textContent='백업할 기록이 없습니다.'; return; }
+    var txt='WORK52:'+JSON.stringify({v:1,data:data,defOut:defOut});
+    var box=$('exportBox');
+    function fb(){ box.hidden=false; box.value=txt; box.focus(); box.select(); $('toolSt').textContent='아래 내용을 직접 복사(전체 선택 후 복사)해 두세요.'; }
+    try{
+      navigator.clipboard.writeText(txt).then(function(){
+        box.hidden=true; $('toolSt').textContent=n+'일 기록 백업을 복사했습니다. 메모나 구글 문서에 붙여 보관하고, 다른 기기에서는 "백업 복원"에 붙여넣으세요.';
+      },fb);
+    }catch(e){ fb(); }
+  });
+  $('btnRestore').addEventListener('click',function(){
+    var rb2=$('restoreBox'), go=$('btnRestoreGo'); var show=rb2.hidden;
+    rb2.hidden=!show; go.hidden=!show; if(show)rb2.focus();
+  });
+  $('btnRestoreGo').addEventListener('click',function(){
+    var txt=$('restoreBox').value.trim(), st=$('toolSt');
+    if(txt.indexOf('WORK52:')!==0){ st.textContent='백업 내용이 아닙니다. "백업 복사"로 복사한 내용을 그대로 붙여넣으세요.'; return; }
+    var obj; try{ obj=JSON.parse(txt.slice(7)); }catch(e){ st.textContent='백업 내용이 잘려 있거나 형식이 맞지 않습니다. 다시 복사해 붙여넣으세요.'; return; }
+    if(!obj||typeof obj.data!=='object'||!obj.data){ st.textContent='백업 내용에 기록이 없습니다.'; return; }
+    var n=0;
+    Object.keys(obj.data).forEach(function(k){
+      var v=obj.data[k];
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(k)||!v||typeof v!=='object')return;
+      var o={in:norm(v.in),out:norm(v.out),brk:(v.brk===''||v.brk==null)?'':String(Math.max(0,Math.min(600,+v.brk||0)))};
+      if(!o.in&&!o.out&&o.brk==='')return;
+      data[k]=o; n++;
+    });
+    var d2=norm(obj.defOut); if(d2){ defOut=d2; $('defOut').value=d2; try{ localStorage.setItem(SKEY,d2); }catch(e){} }
+    save(); build();
+    $('restoreBox').value=''; $('restoreBox').hidden=true; $('btnRestoreGo').hidden=true;
+    st.textContent=n+'일 기록을 복원했습니다(같은 날짜는 백업 내용으로 바뀝니다).';
+  });
+  $('prev').addEventListener('click',function(){weekStart=addDays(weekStart,-7);build()});
+  $('next').addEventListener('click',function(){weekStart=addDays(weekStart,7);build()});
+  build();
+
+  // ---- 계정 저장소(db) 동기화: 링크 페이지에서만 동작, 다운로드 파일은 이 기기 저장만 ----
+  var cloud=null, synced={}, queue=Promise.resolve(), busy=0, held=null;
+  function canon(o){ return (o&&o.in||'')+'|'+(o&&o.out||'')+'|'+((o&&o.brk==null)?'':o&&o.brk); }
+  function setSt(t){ var el=$('syncSt'); if(el) el.textContent=t; }
+  function sync(){
+    if(!cloud) return;
+    busy++;
+    queue=queue.then(async function(){
+      var sj=JSON.stringify({defOut:defOut});
+      if(synced._settings!==sj){ await cloud.doc('_settings').set({defOut:defOut}); synced._settings=sj; }
+      var keys=Object.keys(data);
+      for(var i=0;i<keys.length;i++){
+        var k=keys[i], c=canon(data[k]);
+        if(synced[k]!==c){ await cloud.doc(k).set({in:data[k].in||'',out:data[k].out||'',brk:data[k].brk==null?'':String(data[k].brk)}); synced[k]=c; }
+      }
+      var sk=Object.keys(synced);
+      for(var j=0;j<sk.length;j++){
+        if(sk[j]==='_settings')continue;
+        if(!(sk[j] in data)){ await cloud.doc(sk[j]).delete(); delete synced[sk[j]]; }
+      }
+      setSt('☁ 계정에 저장됨 · 같은 계정으로 어느 기기에서든 보입니다');
+    }).catch(function(e){ setSt('계정에 저장하지 못했습니다('+((e&&e.code)||'오류')+'). 이 기기에는 저장되어 있습니다.'); }).then(function(){
+      busy--;
+      if(busy===0&&held){ var h=held; held=null; later(h.cd,h.settings); }
+    });
+  }
+  var pendingRemote=null;
+  function later(cd,settings){
+    var same=Object.keys(cd).length===Object.keys(data).length && Object.keys(cd).every(function(k){ return data[k] && canon(data[k])===canon(cd[k]); });
+    Object.keys(synced).forEach(function(k){ if(k!=='_settings') delete synced[k]; });
+    Object.keys(cd).forEach(function(k){ synced[k]=canon(cd[k]); });
+    if(settings&&settings.defOut){ var dv2=norm(settings.defOut); if(dv2&&dv2!==defOut){ defOut=dv2; $('defOut').value=dv2; synced._settings=JSON.stringify({defOut:dv2}); } }
+    if(same) return;
+    if(daysEl.contains(document.activeElement)) pendingRemote=cd; else applyRemote(cd);
+  }
+
+  function applyRemote(nd){
+    data=nd; try{ localStorage.setItem(KEY,JSON.stringify(data)); }catch(e){}
+    build();
+  }
+  daysEl.addEventListener('focusout',function(){
+    setTimeout(function(){
+      if(pendingRemote && !daysEl.contains(document.activeElement)){ var nd=pendingRemote; pendingRemote=null; applyRemote(nd); }
+    },0);
+  });
+  (async function(){
+    var cl=window.claude;
+    if(!cl||typeof cl.use!=='function'){ setSt('이 기기(브라우저)에만 저장됩니다. 다른 기기와 공유되지 않습니다.'); return; }
+    setSt('계정 저장소에 연결 중…');
+    var db=null,user=null,uid=null;
+    try{ db=await cl.use('db'); user=await cl.use('user'); uid=user?await user.id():null; }catch(e){}
+    if(!db||!uid){ setSt('계정 저장소를 쓸 수 없어 이 기기에만 저장합니다.'); return; }
+    var cref; try{ cref=db.collection('data/users/'+uid); }catch(e){ setSt('계정 저장소를 쓸 수 없어 이 기기에만 저장합니다.'); return; }
+    var first=true, timer=setTimeout(function(){ if(first) setSt('계정 저장소에 아직 연결하지 못했습니다. 이 기기에는 저장됩니다.'); },10000);
+    cref.onSnapshot(function(snap){
+      var cd={}, settings=null;
+      snap.docs.forEach(function(d){ var v=d.data()||{}; if(d.id==='_settings') settings=v; else cd[d.id]={in:v.in||'',out:v.out||'',brk:(v.brk==null?'':String(v.brk))}; });
+      if(first){
+        if(snap.metadata.fromCache) return;
+        clearTimeout(timer); first=false;
+        var nd={}; Object.keys(cd).forEach(function(k){ nd[k]=cd[k]; synced[k]=canon(cd[k]); });
+        Object.keys(data).forEach(function(k){ if(!(k in nd)) nd[k]=data[k]; });
+        if(settings&&settings.defOut){ var dv=norm(settings.defOut); if(dv){ defOut=dv; $('defOut').value=dv; try{ localStorage.setItem(SKEY,dv); }catch(e){} synced._settings=JSON.stringify({defOut:dv}); } }
+        cloud=cref; applyRemote(nd); sync();
+        return;
+      }
+      if(snap.metadata.fromCache) return;
+      if(busy>0){ held={cd:cd,settings:settings}; return; }
+      later(cd,settings);
+    },function(e){ clearTimeout(timer); setSt('계정 저장소 연결이 끊겼습니다('+((e&&e.code)||'오류')+'). 이 기기에는 저장됩니다.'); });
+  })();
+})();
+</script>
+
+</html>
