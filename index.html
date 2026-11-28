@@ -34,7 +34,8 @@ button:hover{border-color:var(--accent)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
 .range{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px;text-align:center;min-width:0;white-space:nowrap}
-.syncline{font-size:12px;color:var(--muted);margin-top:-6px}
+.syncline{font-size:12px;color:var(--muted);margin-top:-6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.authbtn{font-size:12px;min-height:30px;padding:4px 10px}
 .summary{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:14px}
 .big{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .big .num{font-family:var(--mono);font-size:40px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1}
@@ -85,7 +86,7 @@ input[type=number]:placeholder-shown{border-style:dashed}input[type=text]{width:
       <button id="next" aria-label="다음 주">›</button>
     </div>
   </div>
-  <div class="syncline" id="syncSt">이 기기에 저장 중</div>
+  <div class="syncline"><span id="syncSt">이 기기에 저장 중</span> <span id="authBox"></span></div>
 
   <section class="summary" aria-live="polite">
     <div class="big"><span class="num" id="total">0:00</span><span class="of">/ 52시간</span><span class="badge ok" id="badge">여유</span></div>
@@ -123,9 +124,10 @@ input[type=number]:placeholder-shown{border-style:dashed}input[type=text]{width:
 
   <ul class="days" id="days"></ul>
 
-  <p class="foot">주는 월요일부터 일요일까지입니다. 휴게시간 칸을 비워 두면 17:00까지 퇴근은 1시간, 17:00를 넘겨 퇴근하면 1시간 30분을 자동으로 뺍니다(근무 4시간 미만은 0분). 출근을 비워 두고 퇴근만 적으면 기준 출근 08:00로 계산합니다. 퇴근이 출근보다 이르면 다음 날 퇴근으로 계산합니다. <br>버전 v16 · 2026-11-28</p>
+  <p class="foot">주는 월요일부터 일요일까지입니다. 휴게시간 칸을 비워 두면 17:00까지 퇴근은 1시간, 17:00를 넘겨 퇴근하면 1시간 30분을 자동으로 뺍니다(근무 4시간 미만은 0분). 출근을 비워 두고 퇴근만 적으면 기준 출근 08:00로 계산합니다. 퇴근이 출근보다 이르면 다음 날 퇴근으로 계산합니다. <br>버전 v17 · 2026-11-28</p>
 </div>
 
+<script>window.__fbReady=new Promise(function(r){window.__fbResolve=r;});</script>
 <script>
 (function(){
   var KEY='work52.v1', LIMIT=52*60, BASE=40*60;
@@ -404,7 +406,11 @@ input[type=number]:placeholder-shown{border-style:dashed}input[type=text]{width:
   });
   (async function(){
     var cl=window.claude;
-    if(!cl||typeof cl.use!=='function'){ setSt('이 기기(브라우저)에만 저장됩니다. 다른 기기와 공유되지 않습니다.'); return; }
+    if(!cl&&window.__fbReady){
+      try{ cl=await Promise.race([window.__fbReady,new Promise(function(r){setTimeout(function(){r(null)},8000)})]); }catch(e){}
+      if(cl) window.claude=cl;
+    }
+    if(!cl||typeof cl.use!=='function'){ setSt('이 기기(브라우저)에만 저장됩니다. 로그인하면 폰과 PC에서 같은 기록을 볼 수 있습니다.'); if(window.__fbLoginUI) window.__fbLoginUI(); return; }
     setSt('계정 저장소에 연결 중…');
     var db=null,user=null,uid=null;
     try{ db=await cl.use('db'); user=await cl.use('user'); uid=user?await user.id():null; }catch(e){}
@@ -430,5 +436,57 @@ input[type=number]:placeholder-shown{border-style:dashed}input[type=text]{width:
   })();
 })();
 </script>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,onAuthStateChanged,GoogleAuthProvider,signInWithPopup,signInWithRedirect,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore,collection,doc,setDoc,deleteDoc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+const firebaseConfig={
+  apiKey:"AIzaSyBp9QeJQ2oYJhqihdmhR8r4WcEi6LrTBCE",
+  authDomain:"worktime-5284a.firebaseapp.com",
+  projectId:"worktime-5284a",
+  storageBucket:"worktime-5284a.firebasestorage.app",
+  messagingSenderId:"432848191658",
+  appId:"1:432848191658:web:3367369907fce6950210d3"
+};
+try{
+  const app=initializeApp(firebaseConfig), auth=getAuth(app), fs=getFirestore(app);
+  const box=document.getElementById('authBox');
+  const mk=(label,fn)=>{ const b=document.createElement('button'); b.type='button'; b.className='authbtn'; b.textContent=label; b.addEventListener('click',fn); return b; };
+  const msg=(t)=>{ const el=document.getElementById('syncSt'); if(el) el.textContent=t; };
+  async function login(){
+    const p=new GoogleAuthProvider();
+    try{ await signInWithPopup(auth,p); location.reload(); }
+    catch(e){
+      if(e&&(e.code==='auth/popup-blocked'||e.code==='auth/operation-not-supported-in-this-environment')){ try{ await signInWithRedirect(auth,p); }catch(e2){ msg('로그인에 실패했습니다('+(e2.code||'오류')+').'); } }
+      else if(e&&(e.code==='auth/popup-closed-by-user'||e.code==='auth/cancelled-popup-request')){ msg('로그인이 취소되었습니다.'); }
+      else if(e&&e.code==='auth/unauthorized-domain'){ msg('이 주소가 Firebase 승인된 도메인에 없습니다. Authentication 설정에서 yulgoo.github.io를 추가하세요.'); }
+      else msg('로그인에 실패했습니다('+((e&&e.code)||'오류')+').');
+    }
+  }
+  window.__fbLoginUI=function(){ box.textContent=''; box.appendChild(mk('Google로 로그인',login)); };
+  const shim={ use: async (n)=>{
+    if(n==='db') return { collection:(path)=>{
+      const uid=path.split('/').pop();
+      const col=collection(fs,'users',uid,'days');
+      return { onSnapshot:(next,err)=>onSnapshot(col,next,err),
+               doc:(id)=>{ const r=doc(fs,'users',uid,'days',id); return { set:(d)=>setDoc(r,d), delete:()=>deleteDoc(r) }; } };
+    } };
+    if(n==='user') return { id: async()=>auth.currentUser?auth.currentUser.uid:null };
+    return null;
+  } };
+  let settled=false;
+  onAuthStateChanged(auth,(u)=>{
+    if(!settled){
+      settled=true;
+      if(u){
+        box.textContent='';
+        box.appendChild(mk('로그아웃',()=>signOut(auth)));
+        window.__fbResolve(shim);
+      } else { window.__fbResolve(null); }
+    } else { location.reload(); }
+  });
+}catch(e){ window.__fbResolve(null); }
+</script>
+
 
 </html>
