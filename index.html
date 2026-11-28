@@ -112,19 +112,15 @@ input[type=number]:placeholder-shown{border-style:dashed}input[type=text]{width:
     <label class="defout" for="defOut">기본 퇴근<input type="text" inputmode="numeric" maxlength="5" id="defOut" value="17:00" autocomplete="off"></label>
     <button id="btnFill" type="button">보는 주 자동 채우기</button>
     <button id="btnReset" type="button">보는 주 초기화</button>
-    <button id="btnCopy" type="button">엑셀용 복사</button>
-    <button id="btnCsv" type="button">CSV 받기</button>
-    <button id="btnBackup" type="button">백업 복사</button>
-    <button id="btnRestore" type="button">백업 복원</button>
-    <textarea id="restoreBox" class="exportbox" rows="5" hidden placeholder="다른 기기에서 복사한 백업 내용을 여기에 붙여넣고 '복원 적용'을 누르세요." aria-label="백업 붙여넣기"></textarea>
-    <button id="btnRestoreGo" type="button" class="primary" hidden>복원 적용</button>
+    <button id="btnCopy" type="button">전체 기록 엑셀·시트용 복사</button>
+    <button id="btnCsv" type="button">전체 기록 CSV 받기</button>
     <textarea id="exportBox" class="exportbox" rows="6" readonly hidden aria-label="내보낸 표"></textarea>
     <div class="st" id="toolSt">자동 채우기는 비어 있는 평일(미래 날짜 포함)에 출근 08:00과 기본 퇴근을 넣습니다. 이미 적은 날은 건드리지 않습니다.</div>
   </section>
 
   <ul class="days" id="days"></ul>
 
-  <p class="foot">주는 월요일부터 일요일까지입니다. 휴게시간 칸을 비워 두면 17:00까지 퇴근은 1시간, 17:00를 넘겨 퇴근하면 1시간 30분을 자동으로 뺍니다(근무 4시간 미만은 0분). 출근을 비워 두고 퇴근만 적으면 기준 출근 08:00로 계산합니다. 퇴근이 출근보다 이르면 다음 날 퇴근으로 계산합니다. <br>버전 v17 · 2026-11-28</p>
+  <p class="foot">주는 월요일부터 일요일까지입니다. 휴게시간 칸을 비워 두면 17:00까지 퇴근은 1시간, 17:00를 넘겨 퇴근하면 1시간 30분을 자동으로 뺍니다(근무 4시간 미만은 0분). 출근을 비워 두고 퇴근만 적으면 기준 출근 08:00로 계산합니다. 퇴근이 출근보다 이르면 다음 날 퇴근으로 계산합니다. <br>버전 v18 · 2026-11-28</p>
 </div>
 
 <script>window.__fbReady=new Promise(function(r){window.__fbResolve=r;});</script>
@@ -289,11 +285,12 @@ input[type=number]:placeholder-shown{border-style:dashed}input[type=text]{width:
   });
   // 엑셀 내보내기: 퇴근이 적힌 모든 날짜를 한 표로
   function exportRows(){
-    var rows=[['주(월)','날짜','요일','출근','퇴근','휴게(분)','근무(시간)','근무(h:mm)']];
+    var rows=[['주(월)','날짜','요일','출근','퇴근','휴게(분)','근무(시간)','근무(h:mm)','주 누적(시간)']]; var wk='',acc=0;
     Object.keys(data).sort().forEach(function(k){
       var e=data[k]; if(!e||!e.out)return;
       var p=k.split('-'), d=new Date(+p[0],+p[1]-1,+p[2]), m=workMinutes(e);
-      rows.push([iso(mondayOf(d)),k,DN[(d.getDay()+6)%7],e.in||'08:00',e.out,effBrk(e),(m/60).toFixed(2),hm(m)]);
+      var w=iso(mondayOf(d)); if(w!==wk){wk=w;acc=0;} acc+=m;
+      rows.push([w,k,DN[(d.getDay()+6)%7],e.in||'08:00',e.out,effBrk(e),(m/60).toFixed(2),hm(m),(acc/60).toFixed(2)]);
     });
     return rows;
   }
@@ -316,44 +313,9 @@ input[type=number]:placeholder-shown{border-style:dashed}input[type=text]{width:
     try{
       var a=document.createElement('a');
       a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-      a.download='work52.csv'; document.body.appendChild(a); a.click(); a.remove();
+      a.download='work52_전체기록.csv'; document.body.appendChild(a); a.click(); a.remove();
       $('toolSt').textContent='CSV를 내려받습니다. 받아지지 않으면 "엑셀용 복사"를 쓰세요.';
     }catch(e){ $('toolSt').textContent='내려받기에 실패했습니다. "엑셀용 복사"를 쓰세요.'; }
-  });
-  // 백업/복원: 전체 기록을 글자 한 덩어리로 복사해 다른 기기에 붙여넣는다(같은 날짜는 덮어쓰고 나머지는 유지)
-  $('btnBackup').addEventListener('click',function(){
-    var n=Object.keys(data).length;
-    if(!n){ $('toolSt').textContent='백업할 기록이 없습니다.'; return; }
-    var txt='WORK52:'+JSON.stringify({v:1,data:data,defOut:defOut});
-    var box=$('exportBox');
-    function fb(){ box.hidden=false; box.value=txt; box.focus(); box.select(); $('toolSt').textContent='아래 내용을 직접 복사(전체 선택 후 복사)해 두세요.'; }
-    try{
-      navigator.clipboard.writeText(txt).then(function(){
-        box.hidden=true; $('toolSt').textContent=n+'일 기록 백업을 복사했습니다. 메모나 구글 문서에 붙여 보관하고, 다른 기기에서는 "백업 복원"에 붙여넣으세요.';
-      },fb);
-    }catch(e){ fb(); }
-  });
-  $('btnRestore').addEventListener('click',function(){
-    var rb2=$('restoreBox'), go=$('btnRestoreGo'); var show=rb2.hidden;
-    rb2.hidden=!show; go.hidden=!show; if(show)rb2.focus();
-  });
-  $('btnRestoreGo').addEventListener('click',function(){
-    var txt=$('restoreBox').value.trim(), st=$('toolSt');
-    if(txt.indexOf('WORK52:')!==0){ st.textContent='백업 내용이 아닙니다. "백업 복사"로 복사한 내용을 그대로 붙여넣으세요.'; return; }
-    var obj; try{ obj=JSON.parse(txt.slice(7)); }catch(e){ st.textContent='백업 내용이 잘려 있거나 형식이 맞지 않습니다. 다시 복사해 붙여넣으세요.'; return; }
-    if(!obj||typeof obj.data!=='object'||!obj.data){ st.textContent='백업 내용에 기록이 없습니다.'; return; }
-    var n=0;
-    Object.keys(obj.data).forEach(function(k){
-      var v=obj.data[k];
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(k)||!v||typeof v!=='object')return;
-      var o={in:norm(v.in),out:norm(v.out),brk:(v.brk===''||v.brk==null)?'':String(Math.max(0,Math.min(600,+v.brk||0)))};
-      if(!o.in&&!o.out&&o.brk==='')return;
-      data[k]=o; n++;
-    });
-    var d2=norm(obj.defOut); if(d2){ defOut=d2; $('defOut').value=d2; try{ localStorage.setItem(SKEY,d2); }catch(e){} }
-    save(); build();
-    $('restoreBox').value=''; $('restoreBox').hidden=true; $('btnRestoreGo').hidden=true;
-    st.textContent=n+'일 기록을 복원했습니다(같은 날짜는 백업 내용으로 바뀝니다).';
   });
   $('prev').addEventListener('click',function(){weekStart=addDays(weekStart,-7);build()});
   $('next').addEventListener('click',function(){weekStart=addDays(weekStart,7);build()});
